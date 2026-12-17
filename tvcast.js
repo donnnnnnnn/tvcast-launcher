@@ -108,6 +108,37 @@
     });
   }
 
+  function chooseTv() {
+    if (!window.__tvcastGroup) { return Promise.resolve(); }
+    say('Looking for a TV that is on…');
+    var pid = Math.random().toString(36).slice(2, 10), group = TOPIC;
+    return F(RELAY + '/' + group, { method: 'POST', body: JSON.stringify({ tvcast: 1, ping: pid }) }).then(function () {
+      return new Promise(function (r) { setTimeout(r, 2200); });
+    }).then(function () {
+      return F(RELAY + '/' + group + '-ping-' + pid + '/json?poll=1&since=all', { cache: 'no-store' });
+    }).then(function (r) { return r.text(); }).then(function (t) {
+      var tvs = [], have = {};
+      t.split('\n').forEach(function (l) {
+        try {
+          var e = JSON.parse(l), a = JSON.parse(e.message);
+          if (e.event === 'message' && /^tvcast-/.test(a.topic) && !have[a.topic]) { have[a.topic] = 1; tvs.push(a); }
+        } catch (x) {}
+      });
+      if (tvs.length === 1) { TOPIC = tvs[0].topic; say('Sending to ' + tvs[0].label + '…'); return; }
+      if (tvs.length < 2) { say('No TV answered. Sending anyway: it plays on the first TV you turn on.'); return; }
+      return new Promise(function (resolve) {
+        txt.textContent = 'tvcast: which TV?';
+        tvs.sort(function (x, y) { return x.label < y.label ? -1 : 1; }).forEach(function (a) {
+          var b = document.createElement('button');
+          b.textContent = a.label;
+          b.style.cssText = 'font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 12px;margin:6px 8px 0 0;background:#2b6de8;color:#fff';
+          b.onclick = function () { TOPIC = a.topic; say('Sending to ' + a.label + '…'); resolve(); };
+          txt.appendChild(b);
+        });
+      });
+    }).catch(function () {});
+  }
+  function start() {
   var vids, main, t;
   function findMain() {
     vids = [];
@@ -117,8 +148,12 @@
     t = main && isFinite(main.duration) ? Math.floor(main.currentTime) : 0;
   }
   findMain();
-  var yt = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(location.href);
+  var yt = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(location.href);
   if (yt) {
+    try {
+      var ytp = document.getElementById('movie_player');
+      if (ytp && ytp.getCurrentTime) { t = Math.floor(ytp.getCurrentTime()) || 0; }
+    } catch (e) {}
     send({ kind: 'youtube', id: yt[1], t: t, title: document.title }).then(function () {
       say('Opening it in the TV\'s YouTube app.');
     }, fail);
@@ -492,4 +527,6 @@
       });
     });
   }).catch(function (e) { diagSend(['v' + VER + ' error: ' + ((e && e.message) || e)]); fail(e); });
+  }
+  chooseTv().then(function () { if (!closed) { start(); } });
 })();
