@@ -108,7 +108,19 @@
     });
   }
 
-  function chooseTv() {
+  function pickFrom(tvs) {
+    return new Promise(function (resolve) {
+      txt.textContent = 'tvcast: which TV?';
+      tvs.sort(function (x, y) { return x.label < y.label ? -1 : 1; }).forEach(function (a) {
+        var b = document.createElement('button');
+        b.textContent = a.label;
+        b.style.cssText = 'font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 12px;margin:6px 8px 0 0;background:#2b6de8;color:#fff';
+        b.onclick = function () { TOPIC = a.topic; say('Sending to ' + a.label + '…'); resolve(); };
+        txt.appendChild(b);
+      });
+    });
+  }
+  function askGroup() {
     if (!window.__tvcastGroup) { return Promise.resolve(); }
     say('Looking for a TV that is on…');
     var pid = Math.random().toString(36).slice(2, 10), group = TOPIC;
@@ -126,17 +138,19 @@
       });
       if (tvs.length === 1) { TOPIC = tvs[0].topic; say('Sending to ' + tvs[0].label + '…'); return; }
       if (tvs.length < 2) { say('No TV answered. Sending anyway: it plays on the first TV you turn on.'); return; }
-      return new Promise(function (resolve) {
-        txt.textContent = 'tvcast: which TV?';
-        tvs.sort(function (x, y) { return x.label < y.label ? -1 : 1; }).forEach(function (a) {
-          var b = document.createElement('button');
-          b.textContent = a.label;
-          b.style.cssText = 'font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 12px;margin:6px 8px 0 0;background:#2b6de8;color:#fff';
-          b.onclick = function () { TOPIC = a.topic; say('Sending to ' + a.label + '…'); resolve(); };
-          txt.appendChild(b);
-        });
-      });
+      return pickFrom(tvs);
     }).catch(function () {});
+  }
+  function chooseTv() {
+    var household = TOPIC.replace(/-[^-]+$/, '');
+    if (household === 'tvcast') { return askGroup(); }
+    say('Looking for the TV on this Wi-Fi…');
+    return F(PUB.replace(/\/p$/, '/near/') + household, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (n) {
+      var tvs = (n && n.tvs) || [];
+      if (tvs.length === 1) { TOPIC = tvs[0].topic; say('Sending to ' + tvs[0].label + '…'); return; }
+      if (tvs.length > 1) { return pickFrom(tvs); }
+      return askGroup();
+    }, function () { return askGroup(); });
   }
   function start() {
   var vids, main, t;
